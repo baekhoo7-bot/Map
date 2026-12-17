@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>공항지도</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#161a2b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+:root{--bg:#161a2b;--fg:#fff;--ac:#f97316;--mut:#8b93b0;--card:#222845}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;background:var(--bg);color:var(--fg)}
+#map{position:absolute;inset:0}
+.top{position:absolute;z-index:1000;top:env(safe-area-inset-top,0);left:0;right:0;padding:10px;display:flex;gap:8px}
+.top input{flex:1;border:0;border-radius:24px;padding:12px 16px;background:var(--bg);color:var(--fg);font-size:15px;box-shadow:0 2px 8px #0008}
+.btn{border:0;border-radius:24px;background:var(--bg);color:var(--fg);padding:10px 14px;font-size:14px;box-shadow:0 2px 8px #0008}
+.btn.ac,.btn.on{background:var(--ac);font-weight:700}
+.fabs{position:absolute;z-index:1000;bottom:calc(150px + env(safe-area-inset-bottom,0));display:flex;flex-direction:column;gap:8px}
+.fabs.r{right:10px}.fabs.l{left:10px}
+.fabs .btn{width:48px;height:48px;padding:0;border-radius:50%;font-size:20px}
+#needle{display:inline-block;transition:transform .05s}
+.cross{position:absolute;z-index:999;left:50%;top:50%;width:32px;height:32px;margin:-16px 0 0 -16px;pointer-events:none}
+.cross:before,.cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 3px #000}
+.cross:before{left:15px;top:0;width:2px;height:32px}.cross:after{top:15px;left:0;height:2px;width:32px}
+.sheet{position:absolute;z-index:1000;left:0;right:0;bottom:0;background:var(--bg);border-radius:20px 20px 0 0;height:130px;transition:height .2s;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom,0)}
+.sheet.open{height:70%}
+.grab{padding:10px;text-align:center;color:var(--mut);font-size:13px}
+.grab:before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--mut);margin:0 auto 6px}
+.bar{display:flex;gap:6px;padding:0 10px 8px;overflow-x:auto}
+.bar .btn{white-space:nowrap;background:var(--card);padding:8px 12px;font-size:13px;box-shadow:none}
+#list{overflow:auto;flex:1;padding:0 10px 10px}
+.it{background:var(--card);border-radius:12px;padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:center}
+.it .d{width:12px;height:12px;border-radius:50%;flex:none}
+.it .t{flex:1;min-width:0}.it b{display:block}.it small{color:var(--mut);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it input{width:20px;height:20px}
+.modal{position:fixed;inset:0;z-index:2000;background:#000a;display:none;align-items:center;justify-content:center;padding:16px}
+.modal.show{display:flex}
+.box{background:var(--bg);border-radius:16px;padding:16px;width:100%;max-width:380px;display:flex;flex-direction:column;gap:8px}
+.box input,.box select,.box textarea{border:1px solid #394063;background:var(--card);color:var(--fg);border-radius:10px;padding:10px;font-size:15px;width:100%}
+.row{display:flex;gap:8px}.row .btn{flex:1;border-radius:10px}
+.pw{--w:calc(22px*var(--ps,1)*var(--g,1)*var(--s,1));width:var(--w);cursor:pointer}body.nolb .lb{display:none}body.nopins .pw{display:none}
+.pin{display:block;width:100%;height:auto;filter:drop-shadow(0 1px 2px #000a)}
+.lb{position:absolute;left:100%;top:calc(var(--w)*.08);margin-left:3px;white-space:nowrap;font-size:calc(12px*var(--lf,1));font-weight:700;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 0 2px #000;pointer-events:none}
+.me{width:44px;height:44px}.me .dot{position:absolute;left:14px;top:14px;width:16px;height:16px;border-radius:50%;background:#4a90e2;border:3px solid #fff;box-shadow:0 0 6px #000a}.me .cone{position:absolute;left:2px;top:-10px;width:40px;height:32px;background:linear-gradient(to top,#4a90e2cc,#4a90e200);clip-path:polygon(50% 100%,0 0,100% 0);display:none}.me.h .cone{display:block}
+body.clear .top,body.clear .fabs,body.clear .sheet,body.clear .cross,body.clear #gps,body.clear .mp,body.clear #setmodal{display:none!important}
+#gps{position:absolute;z-index:1000;top:calc(66px + env(safe-area-inset-top,0));left:10px;right:10px;background:#7c2d12;color:#fff;border-radius:12px;padding:10px 12px;font-size:13px;display:none}
+#toast{position:fixed;z-index:3000;left:50%;bottom:90px;transform:translateX(-50%);background:#000c;color:#fff;border-radius:20px;padding:8px 14px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center}
+#toast.show{opacity:1}
+.box small{color:var(--mut);line-height:1.4}
+
+#setmodal{background:#0000;align-items:flex-end;pointer-events:none;padding-bottom:calc(12px + env(safe-area-inset-bottom,0))}
+#setmodal .box{pointer-events:auto;box-shadow:0 4px 24px #000d}
+.sl{display:flex;flex-wrap:wrap;justify-content:space-between;font-size:14px;gap:2px 8px}.sl input{flex-basis:100%}
+.ck{display:flex;align-items:center;gap:8px;font-size:14px}
+.box input[type=range]{padding:0;border:0;background:none;accent-color:var(--ac);height:28px}
+.box input[type=checkbox]{width:20px;height:20px;padding:0;flex:none;accent-color:var(--ac)}
+.mp{display:none;position:absolute;z-index:1001;top:calc(64px + env(safe-area-inset-top,0));left:10px;right:10px;background:var(--bg);border-radius:14px;padding:10px 12px;box-shadow:0 2px 10px #000a}
+body.measuring .mp{display:block}body.measuring #gps{top:calc(150px + env(safe-area-inset-top,0))}
+.mp #mtot{font-size:24px;font-weight:800;color:#22d3ee;display:block}.mp small{color:var(--mut);display:block;margin:2px 0 8px}
+.mp .btn{background:var(--card);box-shadow:none;border-radius:10px;padding:8px 4px;font-size:13px}
+.mv{width:24px;height:24px;border-radius:50%;background:#22d3ee;border:3px solid #fff;color:#000;font:700 11px/18px system-ui,sans-serif;text-align:center;box-shadow:0 1px 4px #000a;cursor:grab}
+.ml{background:#000c;color:#fff;font-size:12px;font-weight:700;padding:2px 7px;border-radius:10px;white-space:nowrap;pointer-events:none;border:1px solid #22d3ee}
+#clrbar{display:none;position:absolute;z-index:1001;right:10px;bottom:calc(16px + env(safe-area-inset-bottom,0));gap:8px;opacity:.6}
+body.clear #clrbar{display:flex}#clrbar .btn{font-size:13px;padding:9px 13px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="cross"></div><div id="gps"></div><div id="toast"></div>
+<div class="modal" id="smodal"><div class="box"><b>지도 소스</b>
+<select id="st"><option value="esri">Esri 위성 (기본, 키 불필요)</option><option value="mapbox">Mapbox 위성 (토큰 필요)</option><option value="custom">직접 입력 (타일 URL)</option></select>
+<input id="stk" placeholder="Mapbox 토큰 (pk.…)"><input id="sur" placeholder="https://…/{z}/{x}/{y}.jpg">
+<small id="sh"></small>
+<div class="row"><button class="btn" id="sx">취소</button><button class="btn ac" id="ss">적용</button></div></div></div>
+<div class="top"><input id="q" placeholder="핀 검색 또는 위도,경도 붙여넣기 (예: 37.4602,126.4407)"><button class="btn" id="bLayer">🛰</button><button class="btn" id="bSet" title="표시 설정">⚙</button></div>
+<div class="fabs l">
+  <button class="btn" id="bN" title="북쪽 맞추기"><span id="needle">🧭</span></button>
+  <button class="btn" id="bL">⟲</button>
+  <button class="btn" id="bR">⟳</button>
+  <button class="btn" id="bT" title="기울기">⛰</button>
+</div>
+<div class="fabs r">
+  <button class="btn" id="bHide" title="지도만 보기">👁</button>
+  <button class="btn" id="bRul" title="거리 재기">📏</button>
+  <button class="btn" id="bHead" title="바라보는 방향 따라 회전">🧍</button>
+  <button class="btn" id="bLoc" title="내 위치">📍</button>
+  <button class="btn ac" id="bAdd" title="중앙에 핀 추가">＋</button>
+</div>
+<div class="sheet" id="sheet">
+  <div class="grab" id="grab">핀 <span id="cnt">0</span>개 · 눌러서 목록 열기</div>
+  <div class="bar">
+    <button class="btn" id="bAddMe">내 위치에 추가</button>
+    <button class="btn" id="bAll">전체 선택</button>
+    <button class="btn" id="bSz">선택 핀 크기</button>
+    <button class="btn" id="bShare">선택 공유</button>
+    <button class="btn" id="bLink">링크 복사</button>
+    <button class="btn" id="bKml">KML</button>
+    <button class="btn" id="bImp">가져오기</button>
+    <button class="btn" id="bOff">오프라인 저장</button>
+    <button class="btn" id="bDel" style="color:#f88">전체 삭제</button>
+  </div>
+  <div id="list"></div>
+</div>
+<div class="mp"><span id="mtot">0 m</span><small id="msub"></small>
+  <div class="row"><button class="btn" id="mAddC">＋ 중앙</button><button class="btn" id="mUndo">↶ 되돌리기</button><button class="btn" id="mClr">초기화</button><button class="btn ac" id="mX">닫기</button></div></div>
+<div id="clrbar"><button class="btn" id="cPins">📍 핀 숨김</button><button class="btn ac" id="cBack">✕ 복귀</button></div>
+<div class="modal" id="setmodal"><div class="box"><b>표시 설정</b>
+  <label class="sl">핀 크기 <span id="vps"></span><input type="range" id="ips" min="0.3" max="3" step="0.1"></label>
+  <label class="sl">이름 글자 크기 <span id="vlf"></span><input type="range" id="ilf" min="0.6" max="2.5" step="0.1"></label>
+  <label class="sl">이름 표시 시작 줌 (작을수록 멀리서도 표시) <span id="vlz"></span><input type="range" id="ilz" min="10" max="20" step="0.5"></label>
+  <label class="ck"><input type="checkbox" id="ilab"> 핀 이름 표시</label>
+  <label class="ck"><input type="checkbox" id="iauto"> 줌에 따라 핀 크기 자동 조절</label>
+  <div class="row"><button class="btn" id="sreset">기본값</button><button class="btn ac" id="sok">닫기</button></div></div></div>
+<input type="file" id="file" hidden>
+<div class="modal" id="modal"><div class="box">
+  <b id="mt">핀 추가</b>
+  <input id="fn" placeholder="이름 (예: A12 맨홀)">
+  <select id="fc"></select>
+  <textarea id="fm" rows="3" placeholder="메모"></textarea>
+  <label class="sl">이 핀 크기 <span id="fzv">1.0×</span><input type="range" id="fz" min="0.5" max="3" step="0.1" value="1"></label>
+  <div class="row"><button class="btn" id="fx">취소</button><button class="btn" id="fd" style="color:#f66">삭제</button><button class="btn ac" id="fs">저장</button></div>
+</div></div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+const CATS={"맨홀":"#e11d48","소화전":"#f97316","조명":"#eab308","게이트/스팟":"#22c55e","전기/통신":"#3b82f6","기타":"#a855f7","파랑":"#1976d2","빨강":"#d32f2f","주황":"#f57c00","진초록":"#388e3c","연초록":"#66bb6a"};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const DEFAULT_PINS=[{"id":"ge_048B76D58C3103979EBE","name":"R20","cat":"파랑","memo":"","lat":37.4823776795448,"lng":126.4308290670944},{"id":"ge_0CE6DF54ED310397D5D5","name":"A19","cat":"파랑","memo":"","lat":37.4803516229963,"lng":126.4341448221655},{"id":"ge_0EA5803B8F310397F20C","name":"A18","cat":"파랑","memo":"","lat":37.47962510725791,"lng":126.4347961942194},{"id":"ge_09DC86FE453103980C04","name":"R18","cat":"파랑","memo":"","lat":37.47858033232784,"lng":126.4343326119999},{"id":"ge_0761773E193103986598","name":"R17","cat":"파랑","memo":"","lat":37.4772696280997,"lng":126.4353268883368},{"id":"ge_058EF55E0931039882AC","name":"A16","cat":"파랑","memo":"","lat":37.47570286541558,"lng":126.4374584795101},{"id":"ge_084C30F06E3103989E2E","name":"A15","cat":"파랑","memo":"","lat":37.4749054124652,"lng":126.4381586765152},{"id":"ge_0617620214310398C192","name":"A14","cat":"파랑","memo":"","lat":37.47120484068806,"lng":126.4414185822794},{"id":"ge_09B6F0C0A0310398DD77","name":"A13","cat":"파랑","memo":"","lat":37.47045993906202,"lng":126.4420910693979},{"id":"ge_05BFCB2D17310398F94D","name":"A12","cat":"파랑","memo":"","lat":37.46677508732642,"lng":126.445472800501},{"id":"ge_0DCABF46CD3103991363","name":"A11","cat":"파랑","memo":"","lat":37.46604682440221,"lng":126.4460404588471},{"id":"ge_0AC2BAFE003103992AD5","name":"A10","cat":"파랑","memo":"","lat":37.46161545035159,"lng":126.4500903573402},{"id":"ge_040BE229803103994145","name":"A9","cat":"파랑","memo":"","lat":37.46093281478753,"lng":126.4507124873329},{"id":"ge_0C7B691EE4310399BE2D","name":"A8","cat":"파랑","memo":"","lat":37.45792811388725,"lng":126.4533510217175},{"id":"ge_012480100B310399D969","name":"A7","cat":"파랑","memo":"","lat":37.45716100572319,"lng":126.4539832679853},{"id":"ge_0C2CBF741D310399F36A","name":"A6","cat":"파랑","memo":"","lat":37.45521283619657,"lng":126.4557636986509},{"id":"ge_026E7D5BED31039A1105","name":"A5","cat":"파랑","memo":"","lat":37.45348776054103,"lng":126.4573112228412},{"id":"ge_0E7FBF1AA131039A29C7","name":"A4","cat":"파랑","memo":"","lat":37.45276729291314,"lng":126.4579127358054},{"id":"ge_0C1412BCEF31039A51C1","name":"G","cat":"파랑","memo":"","lat":37.45377123082432,"lng":126.4597159780889},{"id":"ge_0E1BE1A18031039A72A9","name":"B1","cat":"파랑","memo":"","lat":37.45447946156975,"lng":126.4590925004381},{"id":"ge_0C0E0B2B2531039AB896","name":"J","cat":"파랑","memo":"","lat":37.45856166243429,"lng":126.4555249502071},{"id":"ge_030870E55C31039AD2C3","name":"B2","cat":"파랑","memo":"","lat":37.46014660632216,"lng":126.4541497954512},{"id":"ge_07B015411231039AF17E","name":"B3","cat":"파랑","memo":"","lat":37.46231437955861,"lng":126.4521344782018},{"id":"ge_0DEECF687031039B291B","name":"C9","cat":"파랑","memo":"","lat":37.46333646765921,"lng":126.4543041478515},{"id":"ge_0C7A4C19D131039B4972","name":"E","cat":"파랑","memo":"","lat":37.46744701127373,"lng":126.4475761490358},{"id":"ge_023D227EB031039B5FFE","name":"E","cat":"파랑","memo":"","lat":37.46854909999529,"lng":126.449591789023},{"id":"ge_0FFA55563631039BA496","name":"B4","cat":"파랑","memo":"","lat":37.47259891213199,"lng":126.4429557909647},{"id":"ge_0676CED45131039BBD46","name":"B5","cat":"파랑","memo":"","lat":37.47482139751183,"lng":126.4411499593711},{"id":"ge_0EBD7D794231039BD45B","name":"K","cat":"파랑","memo":"","lat":37.47636167162617,"lng":126.4397051271051},{"id":"ge_0A88D71AC331039BFD24","name":"B6","cat":"파랑","memo":"","lat":37.48037356439426,"lng":126.4360774253268},{"id":"ge_06C2613DD231039C1196","name":"L","cat":"파랑","memo":"","lat":37.48108706010899,"lng":126.4354883958789},{"id":"ge_0C81E8D34F31039C2CED","name":"1RW-L","cat":"파랑","memo":"","lat":37.4816180284438,"lng":126.4365042347807},{"id":"ge_0BA308FB9631039C55B5","name":"C-L","cat":"파랑","memo":"","lat":37.48271962504439,"lng":126.4384727262666},{"id":"ge_0FDE766A0331039C6D1F","name":"2RW-L","cat":"파랑","memo":"","lat":37.48379226638995,"lng":126.4402490241134},{"id":"ge_0EB500C6E531039C860E","name":"D-L","cat":"파랑","memo":"","lat":37.48498640204178,"lng":126.4422529046465},{"id":"ge_0FB001433731039CBC35","name":"K","cat":"파랑","memo":"","lat":37.47747830063482,"lng":126.4416881525903},{"id":"ge_03B9CDD25D31039CCA83","name":"K","cat":"파랑","memo":"","lat":37.47852910950713,"lng":126.4435678377381},{"id":"ge_0E92E7558031039CE3B8","name":"K","cat":"파랑","memo":"","lat":37.47968974094519,"lng":126.4456274441062},{"id":"ge_0ED7BAC27831039D0FBE","name":"C8","cat":"파랑","memo":"","lat":37.47693521538444,"lng":126.4450560107907},{"id":"ge_09B490262D31039D3407","name":"C7","cat":"파랑","memo":"","lat":37.47471165144888,"lng":126.4468629750951},{"id":"ge_04E9C6831831039D53E2","name":"C10","cat":"파랑","memo":"","lat":37.47343817816066,"lng":126.4453397991943},{"id":"ge_0D58722E1931039DBB5A","name":"C2","cat":"파랑","memo":"","lat":37.46474864038947,"lng":126.4559251084437},{"id":"ge_008B10887631039DD21C","name":"C1","cat":"파랑","memo":"","lat":37.46229500069141,"lng":126.4579789741899},{"id":"ge_09BD7C8FEB31039DEC89","name":"J","cat":"파랑","memo":"","lat":37.45965611377366,"lng":126.4574990128683},{"id":"ge_00804DA4CB31039E0022","name":"J","cat":"파랑","memo":"","lat":37.46070657402281,"lng":126.4593305090842},{"id":"ge_03117EC51631039E13E7","name":"J","cat":"파랑","memo":"","lat":37.46180534936961,"lng":126.4612646582006},{"id":"ge_0D10219C1C31039E37B6","name":"G","cat":"파랑","memo":"","lat":37.45491729400739,"lng":126.4616979210014},{"id":"ge_08A23C2E3E31039E493E","name":"G","cat":"파랑","memo":"","lat":37.45604613266995,"lng":126.4637164604209},{"id":"ge_01284DE1F731039E59E8","name":"1RW-G","cat":"파랑","memo":"","lat":37.45440460848872,"lng":126.4606846313344},{"id":"ge_0D092913D831039E75B5","name":"C-G","cat":"파랑","memo":"","lat":37.45554732467638,"lng":126.4626959647171},{"id":"ge_0CE9F1B80031039E8A40","name":"2RW-G","cat":"파랑","memo":"","lat":37.45653363792174,"lng":126.4645079744903},{"id":"ge_018481008C31039EACB4","name":"D-G","cat":"파랑","memo":"","lat":37.4576454212171,"lng":126.4665443918044},{"id":"ge_0A1F8346A231039ED9D2","name":"D1","cat":"파랑","memo":"","lat":37.46338950228801,"lng":126.4597416139817},{"id":"ge_052369205E31039EE8BE","name":"D7","cat":"파랑","memo":"","lat":37.4634915988136,"lng":126.4622139548023},{"id":"ge_0F557CC70131039EF6EC","name":"D8","cat":"파랑","memo":"","lat":37.46437445341247,"lng":126.4613391233154},{"id":"ge_0BCDE90DF531039F15EA","name":"D9","cat":"파랑","memo":"","lat":37.47106454398136,"lng":126.45537013243},{"id":"ge_05286B47CD31039F2E09","name":"D10","cat":"파랑","memo":"","lat":37.47174540738322,"lng":126.4547113409623},{"id":"ge_09F83A398931039F4E8D","name":"D4","cat":"파랑","memo":"","lat":37.47802894088227,"lng":126.4468168498028},{"id":"ge_09F7FFF32331039FA9F6","name":"4RW","cat":"파랑","memo":"","lat":37.44146519568859,"lng":126.4377115293519},{"id":"ge_011207FA7831039FCF04","name":"S","cat":"파랑","memo":"","lat":37.44194771422985,"lng":126.4387623795004},{"id":"ge_052C20064D31039FEBD7","name":"P1","cat":"파랑","memo":"","lat":37.44267600132749,"lng":126.438039543249},{"id":"ge_02A1B20EA43103A00F85","name":"S","cat":"파랑","memo":"","lat":37.44301360027843,"lng":126.4406867251858},{"id":"ge_0A2410F6993103A02C0A","name":"3RW","cat":"파랑","memo":"","lat":37.44361148309991,"lng":126.4415799172116},{"id":"ge_0F792DA7E53103A05459","name":"S","cat":"파랑","memo":"","lat":37.44451259127651,"lng":126.4434559735148},{"id":"ge_0D255E9E243103A08E41","name":"M5","cat":"파랑","memo":"","lat":37.44515944667081,"lng":126.444444215189},{"id":"ge_01C591A8133103A09F73","name":"M6","cat":"파랑","memo":"","lat":37.4458648671578,"lng":126.4437935140726},{"id":"ge_048C354FCE3103A0C2B6","name":"N1","cat":"파랑","memo":"","lat":37.4452464350476,"lng":126.4427195735695},{"id":"ge_0B1A05CF373103A1293B","name":"M7","cat":"파랑","memo":"","lat":37.44953479473704,"lng":126.440499639857},{"id":"ge_0177C5A0BB3103A13FE2","name":"M8","cat":"파랑","memo":"","lat":37.45024837064309,"lng":126.4398229480824},{"id":"ge_06A1EA19523103A15E98","name":"M9","cat":"파랑","memo":"","lat":37.45334113904414,"lng":126.437059683937},{"id":"ge_0C59C35C583103A1A131","name":"M10","cat":"파랑","memo":"","lat":37.45401731415186,"lng":126.4364561541165},{"id":"ge_04A8776D623103A1E0D1","name":"RG","cat":"파랑","memo":"","lat":37.4570288827999,"lng":126.4356561529226},{"id":"ge_039E2854633103A20864","name":"M11","cat":"파랑","memo":"","lat":37.45849597436931,"lng":126.4324825586288},{"id":"ge_0A4E7CE6713103A22759","name":"M12","cat":"파랑","memo":"","lat":37.45920357521938,"lng":126.4318561689078},{"id":"ge_0BE3A54A763103A246BD","name":"M13","cat":"파랑","memo":"","lat":37.46284620682719,"lng":126.4286009746265},{"id":"ge_0997706B4F3103A25835","name":"M14","cat":"파랑","memo":"","lat":37.46357936495825,"lng":126.4279633059987},{"id":"ge_0351E173053103A29FE4","name":"M15","cat":"파랑","memo":"","lat":37.46729661037122,"lng":126.4246343457135},{"id":"ge_0499DE03243103A2B4F2","name":"M16","cat":"파랑","memo":"","lat":37.46803428263733,"lng":126.424007858161},{"id":"ge_03275C260E3103A2EFE0","name":"M17","cat":"파랑","memo":"","lat":37.46989213074168,"lng":126.4223203620183},{"id":"ge_0D3E3399E03103A328C7","name":"M18","cat":"파랑","memo":"","lat":37.4735879344341,"lng":126.4190531801997},{"id":"ge_0722F536F73103A33CB9","name":"M19","cat":"파랑","memo":"","lat":37.47428044811311,"lng":126.4184183241621},{"id":"ge_03C5F174D43103A3779E","name":"N7","cat":"파랑","memo":"","lat":37.47370220317261,"lng":126.417425881529},{"id":"ge_0CB3D120573103A38D90","name":"N6","cat":"파랑","memo":"","lat":37.47298572512284,"lng":126.4180634314852},{"id":"ge_0A4643A5443103A3A977","name":"V","cat":"파랑","memo":"","lat":37.46887723522771,"lng":126.4205914360871},{"id":"ge_04AB19A7393103A3FD52","name":"V","cat":"파랑","memo":"","lat":37.46777034198401,"lng":126.4185672983226},{"id":"ge_0A02B83C8D3103A41607","name":"V","cat":"파랑","memo":"","lat":37.4667246917477,"lng":126.4167157478911},{"id":"ge_01A83136783103A44507","name":"U","cat":"파랑","memo":"","lat":37.4666455513553,"lng":126.4225628932189},{"id":"ge_0FD80085D73103A46339","name":"U","cat":"파랑","memo":"","lat":37.46555356445623,"lng":126.4205055466883},{"id":"ge_0951AC36E83103A474C9","name":"U","cat":"파랑","memo":"","lat":37.46447846360193,"lng":126.4186709207271},{"id":"ge_0161D77EC43103A4A221","name":"N5","cat":"파랑","memo":"","lat":37.46500424556369,"lng":126.4238221059801},{"id":"ge_074A867D333103A4C476","name":"P9","cat":"파랑","memo":"","lat":37.4621790941976,"lng":126.4264364663148},{"id":"ge_0D289EAC103103A4E4EB","name":"P9","cat":"파랑","memo":"","lat":37.46107081846598,"lng":126.4244726265374},{"id":"ge_05741851A43103A53F00","name":"N4","cat":"파랑","memo":"","lat":37.46131009546558,"lng":126.427114263661},{"id":"ge_05946EE7DA3103A5B095","name":"W","cat":"파랑","memo":"","lat":37.45772340289312,"lng":126.4303624850683},{"id":"ge_0A6C5A30273103A5D147","name":"W","cat":"파랑","memo":"","lat":37.45666422723889,"lng":126.4284151670001},{"id":"ge_0F17CB2A8E3103A5E71D","name":"W","cat":"파랑","memo":"","lat":37.45566890618524,"lng":126.4267846015896},{"id":"ge_090FB90C5C3103A601AC","name":"P7","cat":"파랑","memo":"","lat":37.45667624165426,"lng":126.4261674845713},{"id":"ge_00B22D2FC23103A61ACE","name":"P6","cat":"파랑","memo":"","lat":37.4550982027082,"lng":126.4272309069759},{"id":"ge_0F25BFD4FC3103A68049","name":"N3","cat":"파랑","memo":"","lat":37.45602266470865,"lng":126.4317102457751},{"id":"ge_04ADB144513103A69570","name":"N2","cat":"파랑","memo":"","lat":37.45244615660147,"lng":126.4346565983305},{"id":"ge_0410F811853103A82F86","name":"P3","cat":"파랑","memo":"","lat":37.45119508749229,"lng":126.4332620996994},{"id":"ge_0F7CDA22503103A913C7","name":"T","cat":"파랑","memo":"","lat":37.4488690283278,"lng":126.4383741397756},{"id":"ge_04F2F5FF883103A929A3","name":"T","cat":"파랑","memo":"","lat":37.4477439923744,"lng":126.4363461445534},{"id":"ge_026823A7B13103A93D41","name":"T","cat":"파랑","memo":"","lat":37.44667243977737,"lng":126.4345597223479},{"id":"ge_0E75BDFC023103A95C74","name":"N1","cat":"파랑","memo":"","lat":37.44476546513241,"lng":126.4418735354668},{"id":"ge_00962F89073103A9877C","name":"P2","cat":"파랑","memo":"","lat":37.4487988600312,"lng":126.4322728098582},{"id":"ge_0A4D48C2B13103A9A915","name":"P4","cat":"파랑","memo":"","lat":37.45103180777701,"lng":126.4302640340805},{"id":"ge_079B0B37BC3103A9CCE1","name":"P5","cat":"파랑","memo":"","lat":37.45322183268513,"lng":126.4283445128325},{"id":"ge_060C8DECE23103AA064B","name":"P8","cat":"파랑","memo":"","lat":37.45846847479127,"lng":126.4242436365749},{"id":"ge_0C2023B20D3103AA31AE","name":"P10","cat":"파랑","memo":"","lat":37.4606906218037,"lng":126.4223081656176},{"id":"ge_0CA59911923103AA4CF6","name":"P11","cat":"파랑","memo":"","lat":37.46282249422236,"lng":126.4203464386022},{"id":"ge_0AAB9F7FF33103AA7D4F","name":"P12","cat":"파랑","memo":"","lat":37.4685214215697,"lng":126.4151543269413},{"id":"ge_048AAD5DEC3103AA9C1C","name":"P13","cat":"파랑","memo":"","lat":37.46927901207662,"lng":126.414456387751},{"id":"ge_02AA7509413103AAC520","name":"N7","cat":"파랑","memo":"","lat":37.4720674192174,"lng":126.4145653078083},{"id":"ge_095C8D3F673103AAEEDC","name":"3RW","cat":"파랑","memo":"","lat":37.47273420647807,"lng":126.4155917906197},{"id":"ge_07C9349B803103AB018B","name":"4RW","cat":"파랑","memo":"","lat":37.46861637767329,"lng":126.4134579051976},{"id":"ge_04233F9FAF3103ABAB2C","name":"R2","cat":"파랑","memo":"","lat":37.45165001404809,"lng":126.4476016818047},{"id":"ge_02D85DE81B3103ABBD06","name":"R3","cat":"파랑","memo":"","lat":37.45270236659851,"lng":126.4488563913533},{"id":"ge_07EDB858A13103ABD21A","name":"R7","cat":"파랑","memo":"","lat":37.45138899388225,"lng":126.4439283953367},{"id":"ge_058164B5B83103ABE82D","name":"R7","cat":"파랑","memo":"","lat":37.45525089487988,"lng":126.4506669371349},{"id":"ge_083AC250203103AC12F5","name":"R8","cat":"파랑","memo":"","lat":37.45219185060751,"lng":126.4431320572892},{"id":"ge_0CB0566C663103AC2C45","name":"R8","cat":"파랑","memo":"","lat":37.45408053559012,"lng":126.4465985209011},{"id":"ge_087D3C440A3103AC4991","name":"R8","cat":"파랑","memo":"","lat":37.45606187078518,"lng":126.4499991377597},{"id":"ge_014DCEB1DE3103AC768F","name":"AS","cat":"파랑","memo":"","lat":37.45273988554165,"lng":126.4425284183036},{"id":"ge_060DD5F4BB3103ACA4E1","name":"AS","cat":"파랑","memo":"","lat":37.45469546418354,"lng":126.4459453709003},{"id":"ge_0F096F82623103ACB700","name":"AS","cat":"파랑","memo":"","lat":37.45661081153895,"lng":126.449357310792},{"id":"ge_0FD9D0E8353103ACE60E","name":"R1","cat":"파랑","memo":"","lat":37.45385463917993,"lng":126.4531739492388},{"id":"ge_054FE5F2293103ACFCAA","name":"R4","cat":"파랑","memo":"","lat":37.44892941493914,"lng":126.4445586059382},{"id":"ge_0B2771651C3103AD37C8","name":"R4-R7","cat":"파랑","memo":"","lat":37.45043395331891,"lng":126.4421422357705},{"id":"ge_0116ACCAFD3103AD5AD5","name":"R4-R8","cat":"파랑","memo":"","lat":37.45117419684824,"lng":126.441495346192},{"id":"ge_0E12A20FE93103AD8DED","name":"R4-AS","cat":"파랑","memo":"","lat":37.45184787881272,"lng":126.4408773740303},{"id":"ge_0EA35BCC6E3103ADB42A","name":"R1-R7","cat":"파랑","memo":"","lat":37.45636489625107,"lng":126.4522205713156},{"id":"ge_0C840AE4083103ADDCC6","name":"R1-R8","cat":"파랑","memo":"","lat":37.45712467889366,"lng":126.4515672261456},{"id":"ge_0BF6E486BF3103AE11D4","name":"R1-AS","cat":"파랑","memo":"","lat":37.45762314183886,"lng":126.4511527177414},{"id":"ge_02BD6849C23103AF8FC3","name":"R9","cat":"파랑","memo":"","lat":37.45517733438463,"lng":126.4402473240103},{"id":"ge_0B88A5A28E3103AFAD75","name":"R9","cat":"파랑","memo":"","lat":37.4593446498793,"lng":126.447512709773},{"id":"ge_065EA10A873103AFD973","name":"R10","cat":"파랑","memo":"","lat":37.45583741886556,"lng":126.4395669273879},{"id":"ge_058BB223BE3103AFFAB8","name":"R10","cat":"파랑","memo":"","lat":37.46003503651799,"lng":126.4469974756597},{"id":"ge_09ED304A623103B024D5","name":"R21","cat":"파랑","memo":"","lat":37.45755282691854,"lng":126.4434954558038},{"id":"ge_08C3CC4D5F3103B07F1B","name":"RG","cat":"파랑","memo":"","lat":37.46297396444295,"lng":126.4461517343473},{"id":"ge_08D3E6491B3103B0A048","name":"R11","cat":"파랑","memo":"","lat":37.46014147767966,"lng":126.4353934917237},{"id":"ge_013F610FEF3103B0B690","name":"R11","cat":"파랑","memo":"","lat":37.46408418265605,"lng":126.4424335234205},{"id":"ge_07ABEC4DB73103B0C954","name":"R12","cat":"파랑","memo":"","lat":37.46078045760829,"lng":126.4346185493201},{"id":"ge_0EEFEF653F3103B0DD4C","name":"R12","cat":"파랑","memo":"","lat":37.46483167187742,"lng":126.4416956269801},{"id":"ge_0C7B1091853103B0FCA8","name":"RA","cat":"파랑","memo":"","lat":37.46551793673314,"lng":126.4391060583387},{"id":"ge_03166992693103B10CAC","name":"RB","cat":"파랑","memo":"","lat":37.4644534166144,"lng":126.4373003488306},{"id":"ge_0B0CBFA4EA3103B121A3","name":"RC","cat":"파랑","memo":"","lat":37.46347905366094,"lng":126.4356722415855},{"id":"ge_0411D8796D38E28ACA8C","name":"SL40","cat":"파랑","memo":"","lat":37.45180186295674,"lng":126.4278143949184},{"id":"ge_029207BD7D38E28BA640","name":"SL39","cat":"파랑","memo":"","lat":37.45022892183204,"lng":126.433130259755},{"id":"ge_0B255A0EA238E28C0E90","name":"SL38","cat":"파랑","memo":"","lat":37.44155479635783,"lng":126.4370238606253},{"id":"ge_03E807F66838E28CDA27","name":"SL43","cat":"파랑","memo":"","lat":37.46824746833289,"lng":126.4170344808798},{"id":"ge_01BBAFECC238E28D415C","name":"SL42","cat":"파랑","memo":"","lat":37.46043770564037,"lng":126.4215347965041},{"id":"ge_03DD3E34E938E28D8C19","name":"SL41","cat":"파랑","memo":"","lat":37.45838798672266,"lng":126.4233989175191},{"id":"ge_0467DA527F38E28E1074","name":"SL7","cat":"파랑","memo":"","lat":37.46674861605921,"lng":126.4218420094513},{"id":"ge_05EC95D18A38E28E5BC8","name":"SL11","cat":"파랑","memo":"","lat":37.44838196173163,"lng":126.4365380212382},{"id":"ge_0BBD32C0B038E28EE337","name":"SL12","cat":"파랑","memo":"","lat":37.44243105947557,"lng":126.44480576148},{"id":"ge_00E598B9AF38E28F2B67","name":"SL10","cat":"파랑","memo":"","lat":37.45335562769503,"lng":126.436183088213},{"id":"ge_043499FB0C38E28FA9A9","name":"SL15","cat":"파랑","memo":"","lat":37.45635983114687,"lng":126.4515368026217},{"id":"ge_0372C291A838E2900460","name":"SL16","cat":"파랑","memo":"","lat":37.45271362513871,"lng":126.4450671975101},{"id":"ge_0EE05944FD38E29066E0","name":"SL37","cat":"파랑","memo":"","lat":37.47791799634567,"lng":126.4391171091},{"id":"ge_0DBAA9E0BD38E290B8EC","name":"SL4","cat":"파랑","memo":"","lat":37.47718153162324,"lng":126.4455131416213},{"id":"ge_0658B7B39638E2918623","name":"SL1 계측기","cat":"파랑","memo":"","lat":37.46628747841957,"lng":126.4479205400449},{"id":"ge_0A9F90B62039AD5ECA2F","name":"C6","cat":"파랑","memo":"","lat":37.4726263269619,"lng":126.4486649850067},{"id":"ge_00F5E27F0339AD700E91","name":"C5","cat":"파랑","memo":"","lat":37.47008796498343,"lng":126.4509904344245},{"id":"ge_0D38F138B239AD704966","name":"C4","cat":"파랑","memo":"","lat":37.46930969465864,"lng":126.4516692839277},{"id":"ge_0801D367DE39AD71C8B6","name":"C3","cat":"파랑","memo":"","lat":37.46786142502581,"lng":126.4528901099701},{"id":"ge_0A8F712F5A39AD7284A8","name":"D2","cat":"파랑","memo":"","lat":37.46785021524179,"lng":126.4559644692097},{"id":"ge_00B42F332739AD72BA53","name":"E","cat":"파랑","memo":"","lat":37.47061657267452,"lng":126.4534809368025},{"id":"ge_006475AE4839AD73826E","name":"D3","cat":"파랑","memo":"","lat":37.475214757288,"lng":126.4495179583593},{"id":"ge_03B3DE8F0839AD7470FE","name":"DQ","cat":"파랑","memo":"","lat":37.47798197997776,"lng":126.4667113148723},{"id":"ge_0ABE9486C039AD74A041","name":"DP","cat":"파랑","memo":"","lat":37.47627627039287,"lng":126.4636694044395},{"id":"ge_04063535A339AD74D2CF","name":"DN","cat":"파랑","memo":"","lat":37.47438205550592,"lng":126.4603507073279},{"id":"ge_0D1919E0DC39AD76248F","name":"DM","cat":"파랑","memo":"","lat":37.47315502804192,"lng":126.4582099154467},{"id":"ge_03C61D863539AD7664ED","name":"DA","cat":"파랑","memo":"","lat":37.46568115107276,"lng":126.4649047307841},{"id":"ge_071E6379DC39AD768B9B","name":"DB","cat":"파랑","memo":"","lat":37.46732430102714,"lng":126.4677775192011},{"id":"ge_0CFD62298939AD76FD0A","name":"DC","cat":"파랑","memo":"","lat":37.46887343815397,"lng":126.4705857541716},{"id":"ge_0A9E95A19539AD7725BD","name":"DD","cat":"파랑","memo":"","lat":37.47039872923245,"lng":126.4733106926696},{"id":"ge_070FCEAD1239ADD5B1F8","name":"RE","cat":"파랑","memo":"","lat":37.47649008193217,"lng":126.4344842837644},{"id":"ge_01695E551C39ADD5F03C","name":"RW","cat":"파랑","memo":"","lat":37.47074671157471,"lng":126.4239901579079},{"id":"ge_026B7DDD753BA8C02081","name":"821","cat":"파랑","memo":"","lat":37.45064739923831,"lng":126.4598485126816},{"id":"ge_0E3DFC10D83BA8C062C5","name":"822","cat":"파랑","memo":"","lat":37.45162062706756,"lng":126.4589323230278},{"id":"ge_079B28B6443BA8C09D83","name":"823","cat":"파랑","memo":"","lat":37.45203919453234,"lng":126.4586544385187},{"id":"ge_09C6582FF23BA8C0E473","name":"825","cat":"파랑","memo":"","lat":37.45357790252406,"lng":126.4554351279266},{"id":"ge_0D376900403BA9254760","name":"레드포인트1","cat":"파랑","memo":"","lat":37.44922192731612,"lng":126.4581264835567},{"id":"ge_0F0E5DB6353BA925CAAC","name":"레드포인트2","cat":"파랑","memo":"","lat":37.45320849789604,"lng":126.4489915067333},{"id":"ge_0C066D60BE3BA9261BDC","name":"레드포인트3","cat":"파랑","memo":"","lat":37.45216255938222,"lng":126.4482062467201},{"id":"ge_032189D2A03BA9265A09","name":"레드포인트4","cat":"파랑","memo":"","lat":37.45201654438021,"lng":126.4469853405866},{"id":"ge_0FC97E014A3BA926B90D","name":"레드포인트5","cat":"파랑","memo":"","lat":37.44367308357347,"lng":126.4487437196283},{"id":"ge_07C361D16E3BA927570C","name":"831","cat":"파랑","memo":"","lat":37.44192126004073,"lng":126.4468868828452},{"id":"ge_0B2B2925CC3BA927924B","name":"832","cat":"파랑","memo":"","lat":37.44286980687696,"lng":126.4461495039139},{"id":"ge_0BF131D3EC3BA927B35E","name":"833","cat":"파랑","memo":"","lat":37.44357479831199,"lng":126.4456277295634},{"id":"ge_0E883658C13BA927D48F","name":"834","cat":"파랑","memo":"","lat":37.44425916314368,"lng":126.4450278915877},{"id":"ge_07C80665703BA928171A","name":"2T","cat":"빨강","memo":"","lat":37.45372142198637,"lng":126.4387748673108},{"id":"ge_06DA8657233BA92860FC","name":"1T","cat":"빨강","memo":"","lat":37.45825542645846,"lng":126.4513767930992},{"id":"ge_025698528C3BA928CD93","name":"3T","cat":"빨강","memo":"","lat":37.46441685760239,"lng":126.445856986187},{"id":"ge_04C031BE5B3BA928FF8C","name":"4T","cat":"빨강","memo":"","lat":37.45816740751332,"lng":126.4348085151794},{"id":"ge_099B8479D33BA92AD5F8","name":"R24","cat":"파랑","memo":"","lat":37.47256373667837,"lng":126.4275850764678},{"id":"ge_0150080CE83BA92B16C6","name":"R25","cat":"파랑","memo":"","lat":37.47183829486853,"lng":126.4262007656349},{"id":"ge_0CF8F1583D3BA92BAB91","name":"R23","cat":"파랑","memo":"","lat":37.47501605374848,"lng":126.4319243445799},{"id":"ge_00A838CF193BA92BD4F1","name":"R22","cat":"파랑","memo":"","lat":37.47571193712285,"lng":126.4330964735259},{"id":"ge_0B8F04EC433D510BB881","name":"RF","cat":"파랑","memo":"","lat":37.46514476127469,"lng":126.4367821678739},{"id":"ge_0E4BE45FF23DC895A822","name":"신설","cat":"주황","memo":"","lat":37.45336892880189,"lng":126.4562330683516},{"id":"ge_0752593C193DC89E0AEF","name":"신설","cat":"주황","memo":"","lat":37.45606838884148,"lng":126.4510902325359},{"id":"ge_0CCAF5053D3DC8F25F30","name":"SL44","cat":"파랑","memo":"","lat":37.47497639930542,"lng":126.4264752104103},{"id":"ge_0F71DFDD4D3DC8F46F74","name":"SL45","cat":"파랑","memo":"","lat":37.47820943828218,"lng":126.420221702188},{"id":"ge_0D6FD4EF0A3E0BD5D70E","name":"341","cat":"파랑","memo":"","lat":37.46349567452142,"lng":126.4452219289323},{"id":"ge_0D5423EED23E0BD702AF","name":"353","cat":"파랑","memo":"","lat":37.45825755100532,"lng":126.4359423828473},{"id":"ge_02FA6A7AE23E6F8E2273","name":"대용량배터리 SL49","cat":"진초록","memo":"","lat":37.46418674965083,"lng":126.4471519170889},{"id":"ge_0EB0AF578B3E6F95E6ED","name":"대용량배터리 SL50","cat":"진초록","memo":"","lat":37.46285132692734,"lng":126.4545738255526},{"id":"ge_0C9D9E5A213F46B76161","name":"267번 식당","cat":"파랑","memo":"","lat":37.46844917391029,"lng":126.4390898562809},{"id":"ge_060CE2E57D3F5A3F8E20","name":"231번 T2 서편 식당","cat":"파랑","memo":"","lat":37.46485344593762,"lng":126.4320673962307},{"id":"ge_0738555A8A3FA4520A3B","name":"온도계","cat":"파랑","memo":"","lat":37.4675074027848,"lng":126.4196691389448},{"id":"ge_0AB73204693FA45277DD","name":"온도계","cat":"파랑","memo":"","lat":37.44828542700867,"lng":126.436478791983},{"id":"ge_08C66FC96C414E368345","name":"SL33","cat":"파랑","memo":"","lat":37.4656158,"lng":126.4271579},{"id":"ge_0B3023E56A414E8C6847","name":"SL13","cat":"파랑","memo":"","lat":37.46668759764782,"lng":126.4444621049743},{"id":"ge_051BBD9FB341D5098B10","name":"Sl14","cat":"파랑","memo":"","lat":37.45238999316696,"lng":126.4393007690017},{"id":"ge_08016A738842260746E5","name":"SL2","cat":"파랑","memo":"","lat":37.4544192420945,"lng":126.4553718325877},{"id":"ge_05B0BEE126424C7634D6","name":"SL1 수위계","cat":"진초록","memo":"","lat":37.46678438045716,"lng":126.4487376877193},{"id":"ge_0FD64CC2A442712383A4","name":"M20","cat":"파랑","memo":"","lat":37.47813224181535,"lng":126.4062216800092},{"id":"ge_0FFDA35B41427123AEEA","name":"M21","cat":"파랑","memo":"","lat":37.4786505039816,"lng":126.4057414582668},{"id":"ge_0BDC2FAB2D430AA4FFE4","name":"31녹지대","cat":"연초록","memo":"","lat":37.45528008446978,"lng":126.44970689377},{"id":"ge_012E5C28DF430AA53954","name":"32녹지대","cat":"연초록","memo":"","lat":37.45357829014197,"lng":126.4467522217799},{"id":"ge_0AD3253267430AA5BE85","name":"33녹지대","cat":"연초록","memo":"","lat":37.45202354215586,"lng":126.4440093636765},{"id":"ge_06CD759AF5430AA6EFE3","name":"36녹지대","cat":"연초록","memo":"","lat":37.45272597472449,"lng":126.4433531865002},{"id":"ge_00A7115E59430AA71871","name":"35녹지대","cat":"연초록","memo":"","lat":37.45427971340891,"lng":126.4461079827977},{"id":"ge_0C651C2008430AA75E93","name":"34녹지대","cat":"연초록","memo":"","lat":37.45598652278131,"lng":126.4491061605949}];
+let pins=null;try{const r=localStorage.getItem("icn_pins");if(r!==null)pins=JSON.parse(r)}catch(e){}
+if(!Array.isArray(pins))pins=DEFAULT_PINS.map(p=>({...p}));
+const sel=new Set();let markers={},editing=null,pending=null;
+const save=()=>{try{localStorage.setItem("icn_pins",JSON.stringify(pins))}catch(e){}};
+
+// 지도 소스
+let SRC={type:"esri",token:"",url:""};try{Object.assign(SRC,JSON.parse(localStorage.getItem("icn_src")||"{}"))}catch(e){}
+function srcStyle(c){
+  let t="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",mz=19,at="Esri World Imagery";
+  if(c.type==="mapbox"&&c.token){t="https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/256/{z}/{x}/{y}@2x?access_token="+encodeURIComponent(c.token);mz=22;at="© Mapbox © Maxar"}
+  else if(c.type==="custom"&&c.url){t=c.url;mz=22;at="custom tiles"}
+  return{version:8,sources:{sat:{type:"raster",tiles:[t],tileSize:256,maxzoom:mz,attribution:at}},layers:[{id:"sat",type:"raster",source:"sat"}]};
+}
+const map=new maplibregl.Map({container:"map",center:[126.4407,37.4602],zoom:14,maxZoom:22,maxPitch:70,attributionControl:{compact:true},style:srcStyle(SRC)});
+map.touchZoomRotate.enable();map.dragRotate.enable();
+let toastT;function toast(m){const t=$("toast");t.textContent=m;t.classList.toggle("show",!!m);clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),2500)}
+let errT=0;map.on("error",e=>{if(e.sourceId==="sat"&&Date.now()-errT>8000){errT=Date.now();toast("지도 타일을 불러오지 못했습니다. 🛰 설정을 확인하세요")}});
+const hints={esri:"기본 위성영상입니다.",mapbox:"mapbox.com 무료 가입 후 Public 토큰(pk.…)을 붙여넣으세요.",custom:"{z} {x} {y}가 들어간 타일 주소를 붙여넣으세요."};
+function shSync(){const v=$("st").value;$("stk").style.display=v==="mapbox"?"":"none";$("sur").style.display=v==="custom"?"":"none";$("sh").textContent=hints[v]}
+$("st").onchange=shSync;
+$("bLayer").onclick=()=>{$("st").value=SRC.type;$("stk").value=SRC.token;$("sur").value=SRC.url;shSync();$("smodal").classList.add("show")};
+$("sx").onclick=()=>$("smodal").classList.remove("show");
+$("ss").onclick=()=>{SRC={type:$("st").value,token:$("stk").value.trim(),url:$("sur").value.trim()};try{localStorage.setItem("icn_src",JSON.stringify(SRC))}catch(e){}map.setStyle(srcStyle(SRC));$("smodal").classList.remove("show")};
+
+// 회전 컨트롤
+map.on("rotate",()=>$("needle").style.transform=`rotate(${-map.getBearing()}deg)`);
+$("bN").onclick=()=>{setFollow(false);map.easeTo({bearing:0,pitch:0})};
+$("bL").onclick=()=>{setFollow(false);map.easeTo({bearing:map.getBearing()-45})};
+$("bR").onclick=()=>{setFollow(false);map.easeTo({bearing:map.getBearing()+45})};
+$("bT").onclick=()=>map.easeTo({pitch:map.getPitch()>5?0:60});
+
+// 내 위치
+let me,myLL=null,follow=false;
+const circle=(c,r)=>{const pts=[];for(let i=0;i<=64;i++){const a=i/64*2*Math.PI;pts.push([c[0]+r*Math.cos(a)/(111320*Math.cos(c[1]*Math.PI/180)),c[1]+r*Math.sin(a)/110540])}return{type:"Feature",geometry:{type:"Polygon",coordinates:[pts]}}};
+let accData=null,ready=false;
+map.on("style.load",()=>{ready=true;map.addSource("acc",{type:"geojson",data:{type:"FeatureCollection",features:[]}});map.addLayer({id:"acc",type:"fill",source:"acc",paint:{"fill-color":"#4a90e2","fill-opacity":.15}});if(accData)map.getSource("acc").setData(accData);addMeasLayers()});
+let first=true,watchId=null;
+const gpsMsg=m=>{const g=$("gps");g.textContent=m;g.style.display=m?"block":"none"};
+function startGPS(){
+  if(!navigator.geolocation)return gpsMsg("이 브라우저는 GPS를 지원하지 않습니다");
+  if(!window.isSecureContext)return gpsMsg("GPS는 https 주소에서만 작동합니다. 파일을 직접 열었거나 http 주소로 접속 중입니다. 파일을 https 사이트(GitHub Pages 등)에 올려서 여세요.");
+  if(watchId!=null)navigator.geolocation.clearWatch(watchId);
+  gpsMsg("GPS 위치 찾는 중…");
+  watchId=navigator.geolocation.watchPosition(p=>{
+    gpsMsg("");myLL=[p.coords.longitude,p.coords.latitude];
+    if(!me){const el=document.createElement("div");el.className="me";el.innerHTML='<div class="cone"></div><div class="dot"></div>';me=new maplibregl.Marker({element:el,rotationAlignment:"map"}).setLngLat(myLL).addTo(map);if(hdg!=null)setHdg(hdg)}
+    else me.setLngLat(myLL);
+    accData=circle(myLL,p.coords.accuracy);if(ready&&map.getSource("acc"))map.getSource("acc").setData(accData);
+    if(first){map.jumpTo({center:myLL,zoom:18});first=false}
+    if(p.coords.speed>1&&p.coords.heading!=null&&!orientOK)setHdg(p.coords.heading);
+    if(follow){map.easeTo({center:myLL,duration:300});if(p.coords.speed>1&&p.coords.heading!=null&&!orientOK)map.rotateTo(p.coords.heading,{duration:300})}
+  },e=>gpsMsg(e.code===1?"위치 권한이 거부되었습니다. 브라우저 주소창 왼쪽 🔒 → 권한 → 위치 허용 후 새로고침하세요. (폰 설정에서 브라우저의 위치 권한도 확인)":e.code===2?"위치를 확인할 수 없습니다. 폰의 위치(GPS)가 켜져 있는지 확인하세요.":"위치 응답 시간이 초과되었습니다. 📍 버튼으로 다시 시도하세요."),
+  {enableHighAccuracy:true,maximumAge:1000,timeout:20000});
+}
+startGPS();
+$("bLoc").onclick=()=>myLL?map.easeTo({center:myLL,zoom:19}):startGPS();
+
+// 바라보는 방향 따라 회전 (나침반 센서)
+let orientOK=false,lastT=0,hdg=null;
+function setHdg(h){hdg=h;if(me){me.getElement().classList.add("h");me.setRotation(h)}}
+function onOri(e){
+  let h=e.webkitCompassHeading!=null?e.webkitCompassHeading:(e.absolute||e.type==="deviceorientationabsolute")&&e.alpha!=null?360-e.alpha:null;
+  if(h==null)return;
+  h=(h+(screen.orientation?screen.orientation.angle:0)+360)%360;
+  orientOK=true;const t=Date.now();if(t-lastT<120)return;lastT=t;
+  setHdg(h);if(follow)map.rotateTo(h,{duration:120});
+}
+addEventListener("deviceorientationabsolute",onOri);addEventListener("deviceorientation",onOri);
+async function askOri(){try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}}
+addEventListener("click",askOri,{once:true});
+async function setFollow(on){follow=on;$("bHead").classList.toggle("on",on);if(on){await askOri();if(myLL)map.easeTo({center:myLL,zoom:Math.max(map.getZoom(),18)})}}
+$("bHead").onclick=()=>setFollow(!follow);
+map.on("dragstart",()=>{if(follow)setFollow(false)});
+
+// 핀
+function render(){
+  Object.values(markers).forEach(m=>m.remove());markers={};
+  const k=$("q").value.trim().toLowerCase();
+  const vis=pins.filter(p=>!k||(p.name+p.cat+p.memo).toLowerCase().includes(k));
+  vis.forEach(p=>{
+    const el=document.createElement("div");el.className="pw";
+    el.style.setProperty("--s",p.sz||1);el.innerHTML=`<svg class="pin" viewBox="0 0 24 32"><path d="M12 31S2 19.5 2 12a10 10 0 0 1 20 0c0 7.5-10 19-10 19z" fill="${CATS[p.cat]||"#a855f7"}" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3.6" fill="#fff" fill-opacity=".9"/></svg><span class="lb">${esc(p.name)}</span>`;
+    el.onclick=e=>{e.stopPropagation();if(document.body.classList.contains("clear"))return;if(measuring)return addPt([p.lng,p.lat]);openModal(p)};
+    markers[p.id]=new maplibregl.Marker({element:el,anchor:"bottom"}).setLngLat([p.lng,p.lat]).addTo(map);
+  });
+  $("cnt").textContent=pins.length;
+  $("list").innerHTML=vis.map(p=>`<div class="it"><input type="checkbox" data-i="${p.id}" ${sel.has(p.id)?"checked":""}><span class="d" style="background:${CATS[p.cat]||"#a855f7"}"></span><div class="t" data-g="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.cat)} · ${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}${p.memo?" · "+esc(p.memo):""}</small></div><button class="btn" data-e="${p.id}" style="padding:6px 10px;box-shadow:none;background:#394063">✎</button></div>`).join("")||'<p style="color:var(--mut);text-align:center">핀이 없습니다. ＋ 버튼으로 추가하세요.</p>';
+}
+$("list").onclick=e=>{
+  const c=e.target.closest("[data-i]");if(c){c.checked?sel.add(c.dataset.i):sel.delete(c.dataset.i);return}
+  const ed=e.target.closest("[data-e]");if(ed){openModal(pins.find(x=>x.id===ed.dataset.e));return}
+  const g=e.target.closest("[data-g]");if(g){const p=pins.find(x=>x.id===g.dataset.g);setFollow(false);map.easeTo({center:[p.lng,p.lat],zoom:20});$("sheet").classList.remove("open")}
+};
+$("q").oninput=()=>{
+  const m=$("q").value.match(/^\s*(-?\d+\.?\d*)\s*[, ]\s*(-?\d+\.?\d*)\s*$/);
+  if(m)map.jumpTo({center:[+m[2],+m[1]],zoom:19});render();
+};
+$("grab").onclick=()=>$("sheet").classList.toggle("open");
+
+// 추가/수정
+$("fc").innerHTML=Object.keys(CATS).map(c=>`<option>${c}</option>`).join("");
+function openModal(p,ll){
+  editing=p||null;pending=ll||null;
+  $("mt").textContent=p?"핀 수정":"핀 추가";
+  $("fn").value=p?p.name:"";$("fc").value=p?p.cat:"맨홀";$("fm").value=p?p.memo:"";$("fz").value=p?(p.sz||1):1;$("fzv").textContent=(+$("fz").value).toFixed(1)+"×";
+  $("fd").style.display=p?"":"none";$("modal").classList.add("show");setTimeout(()=>$("fn").focus(),50);
+}
+$("fx").onclick=()=>$("modal").classList.remove("show");
+$("fs").onclick=()=>{
+  const name=$("fn").value.trim();if(!name)return $("fn").focus();
+  if(editing){Object.assign(editing,{name,cat:$("fc").value,memo:$("fm").value,sz:+$("fz").value})}
+  else pins.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,cat:$("fc").value,memo:$("fm").value,sz:+$("fz").value,lat:pending.lat,lng:pending.lng});
+  save();render();$("modal").classList.remove("show");
+};
+$("fd").onclick=()=>{if(confirm("삭제할까요?")){pins=pins.filter(p=>p!==editing);sel.delete(editing.id);save();render();$("modal").classList.remove("show")}};
+$("bAdd").onclick=()=>openModal(null,map.getCenter());
+$("bAddMe").onclick=()=>myLL?openModal(null,{lng:myLL[0],lat:myLL[1]}):alert("GPS 위치를 아직 못 받았습니다.");
+map.on("contextmenu",e=>{if(!measuring)openModal(null,e.lngLat)});
+// 길게 누르기 = 클리어 모드 (지도+핀만 표시)
+function toggleClear(){const on=document.body.classList.toggle("clear");if(!on)document.body.classList.remove("nopins");updPB();navigator.vibrate&&navigator.vibrate(30);toast(on?"지도만 보기 · 우측 하단 버튼 또는 길게 눌러 복귀":"화면 복귀")}
+addEventListener("keydown",e=>{if(e.key==="c"&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))toggleClear()});
+let lp=null;const clr=()=>{clearTimeout(lp);lp=null};
+map.on("touchstart",e=>{clr();if(!measuring&&e.originalEvent.touches.length===1){const ll=e.lngLat;lp=setTimeout(()=>{lp=null;toggleClear()},700)}});
+["touchmove","touchend","touchcancel","movestart"].forEach(t=>map.on(t,clr));
+
+// 공유
+const chosen=()=>pins.filter(p=>sel.has(p.id)).length?pins.filter(p=>sel.has(p.id)):pins;
+$("bAll").onclick=()=>{sel.size===pins.length?sel.clear():pins.forEach(p=>sel.add(p.id));render()};
+$("bShare").onclick=async()=>{
+  const data=JSON.stringify({v:1,pins:chosen()},null,1),f=new File([data],"facility-pins.json",{type:"application/json"});
+  if(navigator.canShare&&navigator.canShare({files:[f]}))try{return await navigator.share({files:[f],title:"시설물 핀"})}catch(e){return}
+  dl(data,"facility-pins.json","application/json");
+};
+$("bLink").onclick=async()=>{
+  const d=btoa(unescape(encodeURIComponent(JSON.stringify(chosen().map(({id,name,cat,memo,lat,lng,sz})=>({id,name,cat,memo,lat,lng,sz}))))));
+  const u=location.href.split("#")[0]+"#d="+d;
+  try{await navigator.clipboard.writeText(u);alert("링크가 복사되었습니다. (핀이 많으면 JSON 공유를 쓰세요)")}catch(e){prompt("복사하세요",u)}
+};
+$("bKml").onclick=()=>dl(`<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>${chosen().map(p=>`<Placemark><name>${esc(p.name)}</name><description>${esc(p.cat+" "+p.memo)}</description><Point><coordinates>${p.lng},${p.lat},0</coordinates></Point></Placemark>`).join("")}</Document></kml>`,"facility-pins.kml","application/vnd.google-earth.kml+xml");
+$("bImp").onclick=()=>$("file").click();
+$("file").onchange=async e=>{const f=e.target.files[0];if(f)try{const t=(await f.text()).trim();merge(t.startsWith("<")?parseKml(t):JSON.parse(t).pins)}catch(x){alert("파일을 읽을 수 없습니다 (JSON 또는 KML만 가능)")}e.target.value=""};
+$("bDel").onclick=()=>{if(!pins.length)return;if(confirm("핀 "+pins.length+"개를 모두 삭제할까요?")&&confirm("되돌릴 수 없습니다. 정말 삭제할까요? (먼저 '선택 공유'로 백업하세요)")){pins=[];sel.clear();save();render()}};
+// 구글어스 KML 가져오기 (점 위치만)
+function parseKml(txt){
+  const d=new DOMParser().parseFromString(txt,"application/xml");
+  if(d.getElementsByTagName("parsererror").length)throw 1;
+  const hexOf=el=>{const h=el.getElementsByTagName("href")[0];const m=h&&h.textContent.match(/color=([0-9a-f]{6})/i);return m?m[1].toLowerCase():null};
+  const st={};
+  for(const t of ["Style","gx:CascadingStyle"])for(const el of d.getElementsByTagName(t)){const id=el.getAttribute("id")||el.getAttribute("kml:id");if(id)st[id]=hexOf(el)}
+  for(const sm of d.getElementsByTagName("StyleMap"))for(const pr of sm.getElementsByTagName("Pair")){const k=pr.getElementsByTagName("key")[0],u=pr.getElementsByTagName("styleUrl")[0];if(k&&u&&k.textContent.trim()==="normal")st[sm.getAttribute("id")]=st[u.textContent.trim().replace("#","")]}
+  const C={"1976d2":"파랑","d32f2f":"빨강","f57c00":"주황","388e3c":"진초록","66bb6a":"연초록"},out=[];
+  for(const pm of d.getElementsByTagName("Placemark")){
+    const pt=pm.getElementsByTagName("Point")[0];if(!pt)continue;
+    const c=pt.getElementsByTagName("coordinates")[0].textContent.trim().split(",").map(Number);
+    const nm=pm.getElementsByTagName("name")[0]||pm.getElementsByTagName("n")[0];
+    const su=pm.getElementsByTagName("styleUrl")[0],hx=su?st[su.textContent.trim().replace("#","")]:null;
+    const ds=pm.getElementsByTagName("description")[0];
+    out.push({id:"ge_"+(pm.getAttribute("id")||Math.random().toString(36).slice(2)),name:nm?nm.textContent.trim():"(이름없음)",cat:C[hx]||"기타",memo:ds?ds.textContent.replace(/<[^>]*>/g," ").trim():"",lat:c[1],lng:c[0]});
+  }
+  return out;
+}
+function merge(a){let n=0;a.forEach(p=>{if(p&&p.name&&isFinite(p.lat)&&isFinite(p.lng)){const i=pins.findIndex(x=>x.id===p.id);i>=0?pins[i]=p:pins.push(p);n++}});save();render();alert(n+"개 핀을 가져왔습니다")}
+function dl(t,n,m){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:m}));a.download=n;a.click()}
+if(location.hash.startsWith("#d=")){try{const a=JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(3)))));if(confirm(a.length+"개 핀이 공유되었습니다. 가져올까요?"))merge(a)}catch(e){}history.replaceState(null,"",location.pathname)}
+// PWA + 오프라인 타일
+if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("sw.js").catch(()=>{});
+$("bOff").onclick=async()=>{
+  const st=srcStyle(SRC).sources.sat,b=map.getBounds(),z0=Math.round(map.getZoom());
+  const tx=(lo,z)=>Math.floor((lo+180)/360*2**z),ty=(la,z)=>{const r=la*Math.PI/180;return Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*2**z)};
+  let urls=[];
+  for(let z=z0;z<=Math.min(z0+2,st.maxzoom);z++){
+    const x0=tx(b.getWest(),z),x1=tx(b.getEast(),z),y0=ty(b.getNorth(),z),y1=ty(b.getSouth(),z),add=[];
+    for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)add.push(st.tiles[0].replace("{z}",z).replace("{x}",x).replace("{y}",y));
+    if(urls.length+add.length>600)break;urls=urls.concat(add);
+  }
+  if(!urls.length)return toast("범위가 너무 넓습니다. 더 확대한 뒤 시도하세요");
+  if(!confirm("현재 화면 범위의 지도 "+urls.length+"장을 저장합니다. (데이터 사용, Wi-Fi 권장)"))return;
+  let n=0,i=0;
+  await Promise.all(Array.from({length:6},async()=>{while(i<urls.length){const u=urls[i++];try{await fetch(u);}catch(e){}n++;if(n%25===0)toast("저장 중 "+n+"/"+urls.length)}}));
+  toast("오프라인 저장 완료 ("+urls.length+"장)");
+};
+
+// ===== 표시 설정 (핀 크기 / 이름 크기 / 이름 표시) =====
+let SET={ps:1,lf:1,lz:15,lab:true,auto:true};try{Object.assign(SET,JSON.parse(localStorage.getItem("icn_set")||"{}"))}catch(e){}
+const saveSet=()=>{try{localStorage.setItem("icn_set",JSON.stringify(SET))}catch(e){}};
+function applySet(){
+  const c=map.getContainer(),z=map.getZoom();
+  const g=SET.auto?Math.max(.45,Math.min(1.6,.45+(z-12)*.12)):1;
+  c.style.setProperty("--ps",SET.ps);c.style.setProperty("--lf",SET.lf);c.style.setProperty("--g",g.toFixed(3));
+  document.body.classList.toggle("nolb",!SET.lab||z<SET.lz);
+}
+map.on("zoom",applySet);
+function setUI(){$("ips").value=SET.ps;$("ilf").value=SET.lf;$("ilz").value=SET.lz;$("ilab").checked=SET.lab;$("iauto").checked=SET.auto;
+  $("vps").textContent=(+SET.ps).toFixed(1)+"×";$("vlf").textContent=(+SET.lf).toFixed(1)+"×";$("vlz").textContent="줌 "+SET.lz}
+$("bSet").onclick=()=>{setUI();$("setmodal").classList.toggle("show")};
+$("sok").onclick=()=>$("setmodal").classList.remove("show");
+$("sreset").onclick=()=>{SET={ps:1,lf:1,lz:15,lab:true,auto:true};saveSet();setUI();applySet()};
+["ips","ilf","ilz"].forEach(id=>$(id).oninput=()=>{SET.ps=+$("ips").value;SET.lf=+$("ilf").value;SET.lz=+$("ilz").value;saveSet();setUI();applySet()});
+$("ilab").onchange=$("iauto").onchange=()=>{SET.lab=$("ilab").checked;SET.auto=$("iauto").checked;saveSet();applySet()};
+$("fz").oninput=()=>$("fzv").textContent=(+$("fz").value).toFixed(1)+"×";
+$("bSz").onclick=()=>{
+  const t=chosen(),s=prompt("핀 크기 배율 (0.3~4, 기본 1)\n대상: "+(sel.size?"선택한 핀 ":"전체 핀 ")+t.length+"개","1");
+  if(s===null)return;const v=parseFloat(s);
+  if(!(v>=.3&&v<=4))return toast("0.3~4 사이 숫자를 입력하세요");
+  t.forEach(p=>p.sz=v);save();render();toast(t.length+"개 핀 크기 "+v+"× 적용");
+};
+
+// ===== 지도만 보기 =====
+function updPB(){$("cPins").textContent=document.body.classList.contains("nopins")?"📍 핀 보이기":"📍 핀 숨김"}
+$("bHide").onclick=toggleClear;$("cBack").onclick=toggleClear;
+$("cPins").onclick=()=>{document.body.classList.toggle("nopins");updPB()};
+
+// ===== 거리 측정 =====
+let measuring=false,mpts=[],mv=[],ml=[],mdata={type:"FeatureCollection",features:[]};
+const RE=6371008.8,RAD=Math.PI/180;
+const hav=(a,b)=>{const dl=(b[1]-a[1])*RAD,dn=(b[0]-a[0])*RAD,x=Math.sin(dl/2)**2+Math.cos(a[1]*RAD)*Math.cos(b[1]*RAD)*Math.sin(dn/2)**2;return 2*RE*Math.asin(Math.min(1,Math.sqrt(x)))};
+const fmtD=m=>m<1000?m.toFixed(m<100?1:0)+" m":(m/1000).toFixed(m<10000?3:2)+" km";
+function addMeasLayers(){
+  if(map.getSource("meas"))return;
+  map.addSource("meas",{type:"geojson",data:mdata});
+  map.addLayer({id:"meas-case",type:"line",source:"meas",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"#000","line-opacity":.55,"line-width":7}});
+  map.addLayer({id:"meas-line",type:"line",source:"meas",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"#22d3ee","line-width":3.5}});
+}
+function mDraw(){
+  mdata={type:"FeatureCollection",features:mpts.length>1?[{type:"Feature",geometry:{type:"LineString",coordinates:mpts},properties:{}}]:[]};
+  const src=map.getSource("meas");if(src)src.setData(mdata);
+  ml.forEach(m=>m.remove());ml=[];let tot=0;
+  for(let i=1;i<mpts.length;i++){
+    const d=hav(mpts[i-1],mpts[i]);tot+=d;
+    const el=document.createElement("div");el.className="ml";el.textContent=fmtD(d);
+    ml.push(new maplibregl.Marker({element:el}).setLngLat([(mpts[i-1][0]+mpts[i][0])/2,(mpts[i-1][1]+mpts[i][1])/2]).addTo(map));
+  }
+  $("mtot").textContent=fmtD(tot);
+  $("msub").textContent=mpts.length?"점 "+mpts.length+"개 · 구간 "+(mpts.length-1)+"개 · 점을 끌어 위치 조정":"지도를 탭하거나 ＋중앙으로 점을 찍으세요 (핀을 탭하면 핀 위치에 찍힘)";
+}
+function addPt(ll){
+  const el=document.createElement("div");el.className="mv";el.textContent=mpts.length+1;
+  el.addEventListener("click",e=>e.stopPropagation());
+  const m=new maplibregl.Marker({element:el,draggable:true}).setLngLat(ll).addTo(map);
+  m.on("drag",()=>{const p=m.getLngLat();mpts[mv.indexOf(m)]=[p.lng,p.lat];mDraw()});
+  mpts.push(ll);mv.push(m);mDraw();
+}
+function mClear(){mv.forEach(m=>m.remove());mv=[];mpts=[];mDraw()}
+function mToggle(on){
+  measuring=on;document.body.classList.toggle("measuring",on);$("bRul").classList.toggle("on",on);
+  map.getCanvas().style.cursor=on?"crosshair":"";
+  if(on){$("sheet").classList.remove("open");mDraw()}else mClear();
+}
+$("bRul").onclick=()=>mToggle(!measuring);$("mX").onclick=()=>mToggle(false);
+$("mClr").onclick=mClear;
+$("mUndo").onclick=()=>{if(!mpts.length)return;mv.pop().remove();mpts.pop();mDraw()};
+$("mAddC").onclick=()=>{const c=map.getCenter();addPt([c.lng,c.lat])};
+map.on("click",e=>{if(measuring)addPt([e.lngLat.lng,e.lngLat.lat])});
+applySet();
+render();
+</script>
+</body>
+</html>
